@@ -5,7 +5,6 @@
 #include "../global.h"
 
 #include "ikeys.h"
-#include "iscreen.h"
 
 /* ----------------------------- EXTERN SECTION ----------------------------- */
 
@@ -24,11 +23,6 @@ void KBD_init(void) {
 		KeyBuf = new KeyBuffer;
 
 	set_key_handlers(&key, NULL);
-	set_focus_change_handler(&iClearInputState);
-}
-
-void KBD_finit(void) {
-	set_focus_change_handler(NULL);
 }
 
 void key(SDL_Event *key) {

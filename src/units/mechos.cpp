@@ -14283,13 +14283,3 @@ void GetNetworkGameTime(int& day,int& hour,int& min,int& sec)
 	hour = (t / (60*60)) % 12;
 	day = (t / (60*60*12)) % 30;
 };
-
-void aciResetDrivingControls(void)
-{
-	if(ActD.Active){
-		ActD.Active -> DoorFlag = 0;
-		ActD.Active -> nDoorFlag = 0;
-		ActD.Active -> reset_controls();
-		ActD.DoorEnable = 1;
-	}
-}

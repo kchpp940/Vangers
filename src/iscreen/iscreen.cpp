@@ -3668,8 +3668,6 @@ void iScreenDispatcher::move2screen(iScreen* p,int time)
 	iScreen* cp = curScr;
 	int delta = p -> ScreenOffs - iScreenOffs;
 
-	iClearInputState();
-
 	curScr = p;
 	if(p != cp)
 		p -> load_data();

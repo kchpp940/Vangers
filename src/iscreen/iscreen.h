@@ -964,10 +964,6 @@ int iOutEscaveQuant(void);
 void iOutEscaveFinit(void);
 
 void iKeyClear(void);
-void iKeyFinit(void);
-void iClearInputState(void);
-void iResetControlStates(void);
-void aciResetDrivingControls(void);
 
 void iHandleExtEvent(int code,int data = 0);
 

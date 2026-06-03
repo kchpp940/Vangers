@@ -2742,19 +2742,6 @@ void Object::direct_keyboard_control()
 }
 #endif
 
-void Object::reset_controls()
-{
-	rudder = 0;
-	traction = 0;
-	brake = 0;
-	hand_brake = 0;
-	turbo = 0;
-	jump_power = 0;
-	side_impulse_enable = 0;
-	mole_on = 0;
-	prev_controls = current_controls = 0;
-}
-
 void Object::direct_joystick_control()
 {
 	if(!XJoystickInput())

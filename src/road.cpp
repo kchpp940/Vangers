@@ -664,6 +664,8 @@ void MainMenuRTO::Init(int id)
 	XGR_Obj.set_is_scaled_renderer(true);
 	Dead = 0;
 //	activeWTRACK = 0;
+	PauseCDTRACK(PAUSE_MENU);
+	ResetAudioForSceneChange();
 _MEM_STATISTIC_("BEFORE MAIN MENU INIT -> ");
 #ifdef ISCREEN
 	if(!(flags & RTO_INIT_FLAG)){
@@ -737,6 +739,8 @@ int MainMenuRTO::Quant(void)
 void MainMenuRTO::Finit(void)
 {
 	XGR_Obj.set_is_scaled_renderer(false);
+	ResetAudioForSceneChange();
+	ResumeCDTRACK(PAUSE_MENU);
 #ifdef ISCREEN
 	
 	if(flags & RTO_FINIT_FLAG){
@@ -868,6 +872,7 @@ int EscaveOutRTO::Quant(void)
 void EscaveOutRTO::Finit(void)
 {
 	XGR_Obj.set_is_scaled_renderer(false);
+	ResetAudioForSceneChange();
 #ifdef ISCREEN
 	iOutEscaveFinit();
 	aci_LocationQuantFinit();
@@ -916,6 +921,7 @@ int FirstEscaveOutRTO::Quant(void)
 void FirstEscaveOutRTO::Finit(void)
 {
 	XGR_Obj.set_is_scaled_renderer(false);
+	ResetAudioForSceneChange();
 #ifdef ISCREEN
 #ifndef _ACI_SKIP_SHOP_
 	iOutEscaveFinit();
@@ -1081,6 +1087,7 @@ int FirstEscaveRTO::Quant(void)
 void FirstEscaveRTO::Finit(void)
 {
 	XGR_Obj.set_is_scaled_renderer(false);
+	ResetAudioForSceneChange();
 	if(flags & RTO_FINIT_FLAG){
 		ClearFlag(RTO_ALL_FLAGS);
 	}
@@ -1137,7 +1144,6 @@ int GameQuantRTO::Quant(void)
 	else {
 		if(GameQuantReturnValue || acsQuant()){
 			Pause = 0;
-			iClearInputState();
 		}
 	}
 
@@ -1180,6 +1186,7 @@ int EscaveRTO::Quant(void)
 void EscaveRTO::Finit(void)
 {
 	XGR_Obj.set_is_scaled_renderer(false);
+	ResetAudioForSceneChange();
 #ifdef ISCREEN
 	if(flags & RTO_FINIT_FLAG){
 		ClearFlag(RTO_ALL_FLAGS);
@@ -1269,7 +1276,7 @@ int LoadingRTO3::Quant(void)
 
 void LoadingRTO3::Finit(void)
 {
-	EffectsOff();
+	ResetAudioForSceneChange();
 
 	/*TODO stalkerg
 	if(XGR_MAXX != 800){
@@ -1279,7 +1286,6 @@ void LoadingRTO3::Finit(void)
 
 void xtDoneApplication(void)
 {
-	iKeyFinit();
 	restore();
 }
 
@@ -1594,7 +1600,6 @@ void KeyCenter(SDL_Event *key)
 			std::cout<<"road.KeyCenter:"<<key<<std::endl;
 			if(!Pause) {
 				Pause = 1;
-				iClearInputState();
 			}
 				
 //				  GameQuantReturnValue = RTO_LOADING3_ID;
@@ -2262,6 +2267,7 @@ _MEM_STATISTIC_("AFTER SHOW IMAGE RTO INIT -> ");
 
 void ShowAviRTO::Init(int id)
 {
+	PauseCDTRACK(PAUSE_VIDEO);
 #ifdef SHOW_LOGOS
 
 
@@ -2435,6 +2441,7 @@ int ShowAviRTO::Quant(void)
 void ShowImageRTO::Finit(void)
 {
 	XGR_Obj.set_is_scaled_renderer(false);
+	ResetAudioForSceneChange();
 #ifdef SHOW_IMAGES
 	char* pal;
 	pal = new char[768];
@@ -2448,6 +2455,8 @@ _MEM_STATISTIC_("AFTER SHOW IMAGE RTO 4 FINIT -> ");
 
 void ShowAviRTO::Finit(void)
 {
+	ResetAudioForSceneChange();
+	ResumeCDTRACK(PAUSE_VIDEO);
 #ifdef SHOW_LOGOS
 /*
 	char* pal;

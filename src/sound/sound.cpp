@@ -21,9 +21,12 @@ extern int MuteLog;
 extern int ViewZ;
 extern int frame;
 extern int CurrentWorld;
+void xtRegisterSysMsgFnc(void (*fPtr)(SDL_Event*),int id);
+void xtUnRegisterSysMsgFnc(int id);
 /* --------------------------- PROTOTYPE SECTION --------------------------- */
 int GetEscaveDist(void);
 int getWID(void);
+void SoundMsgHandler(SDL_Event* event);
 /* --------------------------- DEFINITION SECTION -------------------------- */
 const int LOCAL_CHANNEL = 9;
 const int LOCAL_SOUND = 1;
@@ -192,6 +195,23 @@ int activeWTRACK = 0;
 static long TimeCD = 0;
 static time_t lastTimeCD = 0;
 
+void SoundMsgHandler(SDL_Event* event)
+{
+	if (event->type == SDL_WINDOWEVENT) {
+		switch (event->window.event) {
+			case SDL_WINDOWEVENT_FOCUS_LOST:
+			case SDL_WINDOWEVENT_HIDDEN:
+				PauseCDTRACK();
+				break;
+			case SDL_WINDOWEVENT_FOCUS_GAINED:
+			case SDL_WINDOWEVENT_SHOWN:
+			case SDL_WINDOWEVENT_RESTORED:
+				ResumeCDTRACK();
+				break;
+		}
+	}
+}
+
 void InstallSOUND(void)
 {
     if (lang() == RUSSIAN) {
@@ -209,10 +229,12 @@ void InstallSOUND(void)
 
 //	xsInitCD();
 	xsInitMusic();
+	xtRegisterSysMsgFnc(SoundMsgHandler, 100);
 }
 
 void RestoreSOUND(void)
 {
+	xtUnRegisterSysMsgFnc(100);
     delete[] TrackCDTime;
 #ifndef _NO_CDAUDIO_
 #ifndef _DEMO_
@@ -393,6 +415,15 @@ void EffectsOn(int surface)
 	if(EffectInUsePriory && !EffectInUse) EffectInUse = 1;
 }
 
+void ResetAudioForSceneChange(void)
+{
+	if(EffectInUsePriory && EffectInUse){
+		for(int i = 0;i < 16;i++) SoundStop(i);
+	}
+	SoundFlag = 0;
+	lastSoundFlag = 0;
+}
+
 void SetSoundVolume(int value)
 {
 	//std::cout<<"SetSoundVolume:"<<value<<std::endl;
@@ -432,7 +463,7 @@ void SoundQuant(void)
 			if (l_time - lastTimeCD > TimeCD){
 //				int status = xsGetStatusCD();
 				int status = xsGetStatusMusic();
-				if (status & XCD_PAUSED)
+				if (status == XCD_PAUSED || status == XCD_STOPPED)
 					StartWTRACK();
 			}
 
@@ -521,27 +552,48 @@ void StartCDTRACK(void)
 {
 #ifndef _DEMO_
 	if(!MusicON) return;
-//	xsPlayOneTrackCD(LastTrack);
+	int status = xsGetStatusMusic();
+	int cur_track = xsGetCurTrackMusic();
+
+	if (status == XCD_PLAYING && cur_track == LastTrack) {
+		return;
+	}
+//		xsPlayOneTrackCD(LastTrack);
 	xsPlayOneTrackMusic(LastTrack);
 #endif
 }
 
 void PauseCDTRACK(void)
 {
+	PauseCDTRACK(PAUSE_FOCUS);
+}
+
+void PauseCDTRACK(int source)
+{
 #ifndef _DEMO_
 	if(!MusicON) return;
 //	xsPauseCD();
-	xsPauseMusic();
+	xsPauseMusic(source);
 #endif
 }
 
 void ResumeCDTRACK(void)
 {
+	ResumeCDTRACK(PAUSE_FOCUS);
+}
+
+void ResumeCDTRACK(int source)
+{
 #ifndef _DEMO_
 	if(!MusicON) return;
 //	xsResumeCD();
-	xsResumeMusic();
+	xsResumeMusic(source);
 #endif
+}
+
+int GetMusicPauseSources(void)
+{
+	return xsGetPauseSources();
 }
 static int SlowOn = 1;
 void StopCDTRACK(void)
@@ -593,17 +645,23 @@ void StartWTRACK(void)
 	if (CurrentWorld == -1)
 		w_id = getWID();
 
+	int expected_track;
 	if(w_id >= 0 && w_id <= 3){
-//		xsPlayOneTrackCD(ST_FOSTRAL + w_id);
-		xsPlayOneTrackMusic(ST_FOSTRAL + w_id);
-		TimeCD = TrackCDTime[ST_FOSTRAL + w_id];
+		expected_track = ST_FOSTRAL + w_id;
+	} else if(w_id > 3){
+		expected_track = ST_SECRETS;
 	} else {
-		if(w_id > 3){
-//			xsPlayOneTrackCD(ST_SECRETS);
-			xsPlayOneTrackMusic(ST_SECRETS);
-			TimeCD = TrackCDTime[ST_SECRETS];
-		}
+		return;
 	}
+
+	int status = xsGetStatusMusic();
+	int cur_track = xsGetCurTrackMusic();
+
+	if (status == XCD_PLAYING && cur_track == expected_track) {
+		return;
+	}
+	xsPlayOneTrackMusic(expected_track);
+	TimeCD = TrackCDTime[expected_track];
 	time(&lastTimeCD);
 	activeWTRACK = 1;
 #endif
@@ -614,8 +672,8 @@ void MainMenuSoundQuant(int TRACK){
 	if(!MusicON) return;
 
 //	int track = xsGetCurTrackCD();
-//	int status = xsGetStatusCD();
 	int status = xsGetStatusMusic();
+	int cur_track = xsGetCurTrackMusic();
 
 	if (SoundVolumeCD == -1)
 //			SoundVolumeCD = xsGetVolumeCD();
@@ -627,18 +685,18 @@ void MainMenuSoundQuant(int TRACK){
 
 	if (l_time - lastTimeCD > TimeCD){
 //		int status = xsGetStatusCD();
-		int status = xsGetStatusMusic();
-		if (status & XCD_PAUSED){
-//			xsPlayOneTrackCD(TRACK);
+		status = xsGetStatusMusic();
+		if (status != XCD_PLAYING || cur_track != TRACK){
 			xsPlayOneTrackMusic(TRACK);
 			TimeCD = TrackCDTime[TRACK];
 			time(&lastTimeCD);
 		}
 	} else 	if ( !activeWTRACK ){
-//		xsPlayOneTrackCD(TRACK);
-		xsPlayOneTrackMusic(TRACK);
-		TimeCD = TrackCDTime[TRACK];
-		time(&lastTimeCD);
+		if (status != XCD_PLAYING || cur_track != TRACK) {
+			xsPlayOneTrackMusic(TRACK);
+			TimeCD = TrackCDTime[TRACK];
+			time(&lastTimeCD);
+		}
 	}
 	activeWTRACK = 1;
 #endif
@@ -676,7 +734,7 @@ void LastSoundQuant(void){
 	if (l_time - lastTimeCD > TimeCD){
 //		int status = xsGetStatusCD();
 		int status = xsGetStatusMusic();
-		if (status & XCD_PAUSED){
+		if (status == XCD_PAUSED || status == XCD_STOPPED){
 			if (LastTrack == ST_DOUBLE){
 //				xsPlayCD(ST_THEEND);
 				xsPlayMusic(ST_THEEND);

@@ -394,7 +394,6 @@ struct Object : BaseObject {
 	void direct_keyboard_control();
 	void direct_joystick_control();
 	void import_controls();
-	void reset_controls();
 	void analysis();
 	void switch_analysis(int off);
 	void mechous_analysis(double dt);

@@ -150,6 +150,7 @@ void LoadResourceSOUND(const char*, int surface = 1);
 void EffectsOnOff(void);
 void EffectsOn(int surface = 1);
 void EffectsOff(void);
+void ResetAudioForSceneChange(void);
 void SetSoundVolume(int value);
 void SoundQuant(void);
 void SoundEscaveOff(void);
@@ -167,6 +168,16 @@ void StopCDTRACK(void);
 void StartWTRACK(void);
 void SlowCDTRACK(void);
 void MainMenuSoundQuant(int TRACK = ST_INTRO);
+
+enum PauseSource {
+	PAUSE_FOCUS	= 0x01,
+	PAUSE_VIDEO	= 0x02,
+	PAUSE_MENU	= 0x04,
+};
+
+void PauseCDTRACK(int source);
+void ResumeCDTRACK(int source);
+int GetMusicPauseSources(void);
 
 void LocalEffectFree(void);
 

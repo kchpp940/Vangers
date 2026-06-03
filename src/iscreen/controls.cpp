@@ -300,24 +300,3 @@ char* iGetJoystickButtonName(int vkey)
 	return NULL;
 }
 
-void iResetControlStates(void)
-{
-	int i;
-	SDL_Joystick *joy = get_joystick();
-	SDL_GameController *ctrl = get_gamecontroller();
-
-	SDL_PumpEvents();
-
-	if(joy) {
-		for(i = 0; i < SDL_JoystickNumButtons(joy) && i < 32; i++)
-			XJoystickState.rgbButtons[i] = 0;
-		XJoystickState.lX = 0;
-		XJoystickState.lY = 0;
-		CurrentStickSwitchCode = 0;
-		SDL_JoystickUpdate();
-	}
-	if(ctrl) {
-		SDL_GameControllerUpdate();
-	}
-}
-

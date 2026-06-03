@@ -788,7 +788,6 @@ int iQuantSecond(void)
 					if((k->type == SDL_KEYDOWN && k->key.keysym.scancode == SDL_SCANCODE_ESCAPE) && actIntLog){
 						iPause ^= 1;
 						acsScreenID = 2;
-						iClearInputState();
 						if (iPause) {
 							XGR_Obj.fill(0, XGR_Obj.get_2d_render_buffer());
 							XGR_Obj.fill(0, XGR_Obj.get_2d_rgba_render_buffer());
@@ -881,7 +880,6 @@ int iQuantSecond(void)
 			ipal_iter(0);
 		if(acsQuant()){
 			iPause = 0;
-			iClearInputState();
 			if(acsScrD -> curScrID >= 3){
 				aciCloseGate();
 			}
@@ -2207,44 +2205,6 @@ void iKeyClear(void)
 	KeyBuf -> clear();
 }
 
-void iKeyFinit(void)
-{
-	KBD_finit();
-}
-
-void iClearInputState(void)
-{
-	if(KeyBuf) KeyBuf -> clear();
-
-	iMouseLPressFlag = 0;
-	iMouseRPressFlag = 0;
-
-	if(iScrDisp) {
-		iScrDisp -> flags &= ~(MS_LEFT_PRESS | MS_RIGHT_PRESS | MS_MOVED);
-	}
-	if(aScrDisp) {
-		aScrDisp -> flags &= ~(aMS_LEFT_PRESS | aMS_RIGHT_PRESS | aMS_MOVED);
-	}
-
-	iResetControlStates();
-
-	SDL_FlushEvent(SDL_KEYDOWN);
-	SDL_FlushEvent(SDL_KEYUP);
-	SDL_FlushEvent(SDL_MOUSEBUTTONDOWN);
-	SDL_FlushEvent(SDL_MOUSEBUTTONUP);
-	SDL_FlushEvent(SDL_MOUSEMOTION);
-	SDL_FlushEvent(SDL_MOUSEWHEEL);
-	SDL_FlushEvent(SDL_JOYBUTTONDOWN);
-	SDL_FlushEvent(SDL_JOYBUTTONUP);
-	SDL_FlushEvent(SDL_JOYAXISMOTION);
-	SDL_FlushEvent(SDL_JOYHATMOTION);
-	SDL_FlushEvent(SDL_CONTROLLERBUTTONDOWN);
-	SDL_FlushEvent(SDL_CONTROLLERBUTTONUP);
-	SDL_FlushEvent(SDL_CONTROLLERAXISMOTION);
-
-	aciResetDrivingControls();
-}
-
 void iHandleExtEvent(int code,int data)
 {
 	int mode;
@@ -2413,7 +2373,6 @@ void iHandleExtEvent(int code,int data)
 		case iEXT_RESET_CONTROLS:
 			iResetControls();
 			iInitControlObjects();
-			iClearInputState();
 			break;
 		case iEXT_UPDATE_OPTION:
 			iUpdateOptionValue(data);
@@ -2760,7 +2719,6 @@ void iInitControlKey(int id,int num)
 	//std::cout<<"iInitControlKey id:"<<id<<" num:"<<num<<std::endl;
 	iSetControlCode(id,iScreenLastInput,num);
 	iDeleteControl(iScreenLastInput,id * iKEY_OBJECT_SIZE + num);
-	iClearInputState();
 }
 
 void iDeleteControlKey(int id,int num)
@@ -2778,7 +2736,6 @@ void iDeleteControlKey(int id,int num)
 		obj -> flags |= OBJ_REINIT;
 		obj -> flags |= OBJ_MUST_REDRAW;
 	}
-	iClearInputState();
 }
 
 int getWID(void)

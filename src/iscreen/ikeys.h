@@ -38,7 +38,6 @@ void key(SDL_Event *);
 void unpress_key(SDL_Event *);
 
 void KBD_init(void);
-void KBD_finit(void);
 
 extern KeyBuffer* KeyBuf;
 extern int KeyType;
