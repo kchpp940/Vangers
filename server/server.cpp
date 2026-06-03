@@ -225,12 +225,44 @@ void Game::put_event_for_all(int code, Player *player) {
 	Player *p = players.first();
 	while (p) {
 		if (p != player)
-			p->code_queue.put(Event(code, player));
+			p->code_queue.put(Event(code, player, p->connection_generation));
 		p = p->next;
 	}
 }
 
 void Game::process_direct_sending(Object *obj, unsigned int mask) {
+	if (obj->body_size >= 2 && obj->body[obj->body_size - 1] == 1) {
+		char msg_text[512];
+		int text_len = obj->body_size - 2;
+		if (text_len > 511)
+			text_len = 511;
+		memcpy(msg_text, obj->body, text_len);
+		msg_text[text_len] = 0;
+
+		int chat_mode = MESSAGE_FOR_ALL;
+		int chat_param = 0;
+		if (mask == (0xffffffff & ~(1 << (obj->client_ID - 1)))) {
+			chat_mode = MESSAGE_FOR_ALL;
+		} else if ((mask & (mask - 1)) == 0) {
+			chat_mode = MESSAGE_FOR_PLAYER;
+			for (int i = 0; i < 32; i++) {
+				if (mask & (1 << i)) {
+					chat_param = i + 1;
+					break;
+				}
+			}
+		}
+
+		ChatMessage *chat_msg = new ChatMessage(obj->client_ID, chat_mode, chat_param, msg_text, obj->time);
+		chat_history.append(chat_msg);
+
+		while (chat_history.size() > 100) {
+			ChatMessage *old = chat_history.first();
+			chat_history.remove(old);
+			delete old;
+		}
+	}
+
 	Player *p = players.first();
 	while (p) {
 		if (mask & p->client_mask) {
@@ -573,7 +605,7 @@ void World::attach_player(Player *player) {
 	player->x_prev = player->y_prev = player->y_half_size_of_screen_prev = 0;
 	if (!player->status) {
 		player->status = GAMING_STATUS;
-		player->code_queue.put(Event(PLAYERS_STATUS, player));
+		player->code_queue.put(Event(PLAYERS_STATUS, player, player->connection_generation));
 		player->game->put_event_for_all(PLAYERS_STATUS, player);
 	}
 	player->game->put_event_for_all(PLAYERS_WORLD, player);
@@ -858,7 +890,7 @@ void World::process_set_position(Player *player) {
 					obj = obj->next;
 				}
 			} else if (send_position) {
-				p->code_queue.put(Event(PLAYERS_POSITION, player));
+				p->code_queue.put(Event(PLAYERS_POSITION, player, p->connection_generation));
 				send_position = 2;
 			}
 		}
@@ -937,6 +969,11 @@ Player::Player(Server *serv, XSocket &sock)
 	list = 0;
 	next_alt = prev_alt = 0;
 	list_alt = 0;
+
+	reconnect_token = 0;
+	connection_generation = 0;
+	socket_closed = 0;
+	socket_fd = 0;
 }
 
 Player::~Player() {
@@ -974,6 +1011,16 @@ void Player::identification() {
 }
 
 int Player::is_alive() {
+	if (socket_closed) {
+		if (!game)
+			return 0;
+		if (!time_to_remove) {
+			time_to_remove = SDL_GetTicks() + WAITING_TO_REMOVE;
+			MOUT1("Connection have been lost", ID);
+			return 1;
+		}
+		return (int)(SDL_GetTicks() - time_to_remove) < 0 ? 1 : 0;
+	}
 	if (socket()) {
 		if ((int)(SDL_GetTicks() - last_IO_operation) > 3000) {
 			short size = 0;
@@ -982,6 +1029,7 @@ int Player::is_alive() {
 		}
 		return 1;
 	}
+	socket_closed = 1;
 	if (!game)
 		return 0;
 	if (!time_to_remove) {
@@ -992,31 +1040,8 @@ int Player::is_alive() {
 	return (int)(SDL_GetTicks() - time_to_remove) < 0 ? 1 : 0;
 }
 
-void Player::clear_object_queue(int keep_globals) {
-	int number = object_queue.tell();
-	for (; number > 0; number--) {
-		Object *obj = object_queue.get();
-		if (!obj)
-			continue;
-		if (keep_globals && !NON_GLOBAL_OBJECT(obj->ID)) {
-			object_queue.put(obj);
-			continue;
-		}
-		obj->in_queue &= ~client_mask;
-		if (obj->send_delete & client_mask && (obj->send_delete &= ~client_mask) == 0) {
-			if (NON_GLOBAL_OBJECT(obj->ID))
-				world->delete_object(obj);
-			else
-				// if(obj -> ID != DIRECT_SENDING_OBJECT)
-				if (obj->list)
-				obj->list->remove(obj);
-			delete obj;
-		}
-	}
-}
-
 int Player::receive() {
-	if (!socket)
+	if (socket_closed || !socket)
 		return 0;
 	int recv_size = in_buffer.receive(socket);
 	if (recv_size) {
@@ -1193,7 +1218,7 @@ int Player::receive() {
 			IN_EVENTS_LOG(TOP_LIST_QUERY);
 			break;
 		case GAMES_LIST_QUERY:
-			code_queue.put(GAMES_LIST_RESPONSE);
+			code_queue.put(Event(GAMES_LIST_RESPONSE, 0, connection_generation));
 			IN_EVENTS_LOG(GAMES_LIST_QUERY);
 			break;
 
@@ -1207,10 +1232,15 @@ int Player::receive() {
 			game->attach_player(this);
 			game->check_global_objects(this);
 
+			reconnect_token = (unsigned int)SDL_GetTicks() ^ (unsigned int)rand();
+			connection_generation = 1;
+			socket_fd = socket.get_socket_id();
+
 			out_buffer.begin_event(ATTACH_TO_GAME_RESPONSE);
 			out_buffer < game->ID < char(game->data.GameType != UNCONFIGURED ? 1 : 0) <
 				(unsigned int)round((double)game->birth_time * (256. / 1000.)) < (unsigned char)ID;
 			game->get_object_ID_offsets(out_buffer, ID);
+			out_buffer < reconnect_token;
 			out_buffer.end_event();
 
 			IN_EVENTS_LOG(ATTACH_TO_GAME);
@@ -1228,16 +1258,50 @@ int Player::receive() {
 		case RESTORE_CONNECTION: {
 			Player *p;
 			Game *game;
-			if ((game = server->games.search(in_buffer.get_int())) != 0 &&
-				(p = game->players.search(in_buffer.get_byte())) != 0) {
+			int req_game_ID = in_buffer.get_int();
+			unsigned char req_client_ID = in_buffer.get_byte();
+			unsigned int req_token = 0;
+			int req_socket_fd = 0;
+			if (in_buffer.event_size() > 5) {
+				req_token = in_buffer.get_dword();
+			}
+			if ((game = server->games.search(req_game_ID)) != 0 &&
+				(p = game->players.search(req_client_ID)) != 0) {
+				if (p->reconnect_token != 0 && req_token != p->reconnect_token) {
+					out_buffer.begin_event(RESTORE_CONNECTION_RESPONSE);
+					out_buffer < char(0);
+					out_buffer.end_event();
+					IN_EVENTS_LOG(RESTORE_CONNECTION);
+					break;
+				}
+				int new_socket_fd = socket.get_socket_id();
+				if (p->socket_fd != 0 && new_socket_fd == p->socket_fd) {
+					out_buffer.begin_event(RESTORE_CONNECTION_RESPONSE);
+					out_buffer < char(0);
+					out_buffer.end_event();
+					IN_EVENTS_LOG(RESTORE_CONNECTION);
+					break;
+				}
 				if (p->socket())
 					p->socket.close();
+				p->socket_closed = 0;
 				p->socket = socket;
+				p->socket_fd = new_socket_fd;
 				p->time_to_remove = 0;
+				p->last_IO_operation = SDL_GetTicks();
+				p->connection_generation++;
+				p->reconnect_token = (unsigned int)SDL_GetTicks() ^ (unsigned int)rand();
 				MOUT1("Connection have been restored", p->ID);
+
+				p->clear_all_buffers();
+
 				p->out_buffer.begin_event(RESTORE_CONNECTION_RESPONSE);
 				p->out_buffer < char(1);
+				p->out_buffer < p->reconnect_token;
+				p->out_buffer < p->connection_generation;
 				p->out_buffer.end_event();
+
+				p->send_full_state();
 				IN_EVENTS_LOG(RESTORE_CONNECTION);
 			} else {
 				out_buffer.begin_event(RESTORE_CONNECTION_RESPONSE);
@@ -1334,7 +1398,7 @@ int Player::receive() {
 		} break;
 
 		case GET_GAME_DATA:
-			code_queue.put(GAME_DATA_RESPONSE);
+			code_queue.put(Event(GAME_DATA_RESPONSE, 0, connection_generation));
 			IN_EVENTS_LOG(GET_GAME_DATA);
 			break;
 
@@ -1351,21 +1415,21 @@ int Player::receive() {
 					body.rating != prev_body.rating) {
 					game->process_VAN_WAR_ratings();
 					if (fabs(body.rating - prev_body.rating) > 0.01)
-						code_queue.put(Event(PLAYERS_RATING, this));
+						code_queue.put(Event(PLAYERS_RATING, this, connection_generation));
 				}
 				break;
 			case MECHOSOMA:
 				if (body.MechosomaStat.MaxTransitTime) {
 					game->process_MECHOSOMA_ratings();
 					if (fabs(body.rating - prev_body.rating) > 0.01)
-						code_queue.put(Event(PLAYERS_RATING, this));
+						code_queue.put(Event(PLAYERS_RATING, this, connection_generation));
 				}
 				break;
 			case PASSEMBLOSS:
 				if (body.PassemblossStat.TotalTime) {
 					game->process_PASSEMBLOSS_ratings();
 					if (fabs(body.rating - prev_body.rating) > 0.01)
-						code_queue.put(Event(PLAYERS_RATING, this));
+						code_queue.put(Event(PLAYERS_RATING, this, connection_generation));
 				}
 				break;
 			}
@@ -1374,7 +1438,7 @@ int Player::receive() {
 		} break;
 
 		case TOTAL_PLAYERS_DATA_QUERY:
-			code_queue.put(TOTAL_LIST_OF_PLAYERS_DATA);
+			code_queue.put(Event(TOTAL_LIST_OF_PLAYERS_DATA, 0, connection_generation));
 			IN_EVENTS_LOG(TOTAL_PLAYERS_DATA_QUERY);
 			break;
 
@@ -1393,6 +1457,7 @@ int Player::receive() {
 
 		case CLOSE_SOCKET:
 			socket.close();
+			socket_closed = 1;
 			time_to_remove = SDL_GetTicks();
 			break;
 
@@ -1405,7 +1470,7 @@ int Player::receive() {
 }
 
 int Player::send() {
-	if (!socket)
+	if (socket_closed || !socket)
 		return 0;
 	Object *obj;
 	int code, total_sent = 0;
@@ -1485,6 +1550,9 @@ int Player::send() {
 		// Code Queue
 		if (!code_queue.empty()) {
 			Event event = code_queue.get();
+			if (event.generation != 0 && event.generation != connection_generation) {
+				continue;
+			}
 			code = event.code;
 			Player *player = event.pointer;
 			switch (code) {
@@ -1552,6 +1620,187 @@ int Player::send() {
 		}
 
 		return total_sent;
+	}
+}
+
+void Player::clear_all_buffers() {
+	in_buffer.reset();
+	out_buffer.init();
+	clear_object_queue(1);
+	while (!code_queue.empty()) {
+		code_queue.get();
+	}
+	int inv_mask = ~client_mask;
+	if (world) {
+		Object *obj = world->objects.first();
+		while (obj) {
+			obj->in_queue &= inv_mask;
+			obj->visibility &= inv_mask;
+			obj->last_update &= inv_mask;
+			obj->send_hide &= inv_mask;
+			obj->send_delete &= inv_mask;
+			obj = obj->next_alt;
+		}
+		Player *p = world->current_players.first();
+		while (p) {
+			obj = p->inventory.first();
+			while (obj) {
+				obj->in_queue &= inv_mask;
+				obj->visibility &= inv_mask;
+				obj->last_update &= inv_mask;
+				obj->send_hide &= inv_mask;
+				obj->send_delete &= inv_mask;
+				obj = obj->next;
+			}
+			p = p->next_alt;
+		}
+	}
+	if (game) {
+		Object *obj = game->global_objects.first();
+		while (obj) {
+			obj->in_queue &= inv_mask;
+			obj->visibility &= inv_mask;
+			obj->last_update &= inv_mask;
+			obj->send_hide &= inv_mask;
+			obj->send_delete &= inv_mask;
+			obj = obj->next;
+		}
+	}
+}
+
+void Player::send_full_state() {
+	if (!game)
+		return;
+
+	game->get_total_list_of_players_data(out_buffer);
+
+	out_buffer.begin_event(PLAYERS_STATUS);
+	out_buffer < (unsigned char)ID < (unsigned char)status;
+	out_buffer.end_event();
+	OUT_EVENTS_LOG(PLAYERS_STATUS);
+
+	out_buffer.begin_event(PLAYERS_DATA);
+	out_buffer < (unsigned char)ID;
+	out_buffer.write(&(body), sizeof(PlayerBody));
+	out_buffer.end_event();
+	OUT_EVENTS_LOG(PLAYERS_DATA);
+
+	if (world) {
+		out_buffer.begin_event(SET_POSITION);
+		out_buffer < short(x) < short(y) < short(y_half_size_of_screen);
+		out_buffer.end_event();
+		OUT_EVENTS_LOG(SET_POSITION);
+
+		out_buffer.begin_event(PLAYERS_WORLD);
+		out_buffer < (unsigned char)ID < (unsigned char)world->ID;
+		out_buffer.end_event();
+		OUT_EVENTS_LOG(PLAYERS_WORLD);
+
+		Player *p = world->current_players.first();
+		while (p) {
+			if (p != this && p->ID) {
+				out_buffer.begin_event(PLAYERS_POSITION);
+				out_buffer < (unsigned char)p->ID < short(p->x) < short(p->y);
+				out_buffer.end_event();
+				OUT_EVENTS_LOG1(PLAYERS_POSITION, p->ID);
+			}
+			p = p->next_alt;
+		}
+
+		out_buffer.begin_event(WORLD_STATE_SYNC);
+		out_buffer < (unsigned char)world->ID;
+
+		unsigned int obj_count = 0;
+		unsigned int obj_count_pos = out_buffer.tell();
+		out_buffer < (unsigned int)0;
+
+		Object *obj = world->objects.first();
+		while (obj) {
+			if (obj->ID && obj->ID != DIRECT_SENDING_OBJECT && (obj->visibility & client_mask)) {
+				out_buffer < obj->ID < obj->time < (short)obj->x < (short)obj->y < (short)obj->radius;
+				out_buffer < (short)obj->body_size;
+				if (obj->body_size > 0 && obj->body) {
+					out_buffer.write(obj->body, obj->body_size);
+				}
+				obj_count++;
+			}
+			obj = obj->next_alt;
+		}
+
+		unsigned int inv_count = 0;
+		p = world->current_players.first();
+		while (p) {
+			obj = p->inventory.first();
+			while (obj) {
+				if (obj->ID && obj->ID != DIRECT_SENDING_OBJECT) {
+					out_buffer < obj->ID < obj->time < (short)obj->x < (short)obj->y < (short)obj->radius;
+					out_buffer < (short)obj->body_size;
+					if (obj->body_size > 0 && obj->body) {
+						out_buffer.write(obj->body, obj->body_size);
+					}
+					inv_count++;
+				}
+				obj = obj->next;
+			}
+			p = p->next_alt;
+		}
+
+		unsigned int cur_pos = out_buffer.tell();
+		out_buffer.set(obj_count_pos, XB_BEG);
+		out_buffer < (unsigned int)(obj_count + inv_count);
+		out_buffer.set(cur_pos, XB_BEG);
+
+		out_buffer.end_event();
+		OUT_EVENTS_LOG(WORLD_STATE_SYNC);
+	}
+
+	if (game && game->chat_history.first()) {
+		out_buffer.begin_event(CHAT_HISTORY_SYNC);
+		unsigned int msg_count = 0;
+		unsigned int msg_count_pos = out_buffer.tell();
+		out_buffer < (unsigned int)0;
+
+		ChatMessage *msg = game->chat_history.first();
+		while (msg) {
+			int can_see = 0;
+			switch (msg->mode) {
+				case MESSAGE_FOR_ALL:
+					can_see = 1;
+					break;
+				case MESSAGE_FOR_TEAM: {
+					Player *sender = game->players.search(msg->client_ID);
+					if (sender && ID) {
+						Player *me = game->players.search(ID);
+						if (me && sender->body.color == me->body.color) {
+							can_see = 1;
+						}
+					}
+					break;
+				}
+				case MESSAGE_FOR_PLAYER:
+					if (msg->parameter == ID || msg->client_ID == ID) {
+						can_see = 1;
+					}
+					break;
+			}
+			if (can_see) {
+				out_buffer < (unsigned char)msg->client_ID;
+				out_buffer < (unsigned char)msg->mode;
+				out_buffer < (unsigned char)msg->parameter;
+				out_buffer < (unsigned int)msg->time;
+				out_buffer.write((const unsigned char *)msg->text, strlen(msg->text) + 1);
+				msg_count++;
+			}
+			msg = msg->next;
+		}
+
+		unsigned int cur_pos = out_buffer.tell();
+		out_buffer.set(msg_count_pos, XB_BEG);
+		out_buffer < (unsigned int)msg_count;
+		out_buffer.set(cur_pos, XB_BEG);
+
+		out_buffer.end_event();
+		OUT_EVENTS_LOG(CHAT_HISTORY_SYNC);
 	}
 }
 

@@ -20,6 +20,9 @@ extern XStream fout;
 extern int frame;
 extern int GlobalExit;
 
+class ActionDispatcher;
+extern ActionDispatcher ActD;
+
 #define CLIENT_VERSION	2
 #define SERVER_VERSION	2
 
@@ -28,6 +31,8 @@ int zserver_version = 0;
 
 int NetworkON = 0;
 NetRndType NetRnd;
+unsigned int reconnect_token = 0;
+int connection_generation = 0;
 
 #define PLAYER_REMOVAL_EVENT(p) {NetCheckRemovePlayer(p);}
 
@@ -740,6 +745,8 @@ int InputEventBuffer::next_event() {
 			case RESTORE_CONNECTION_RESPONSE:
 			case TOP_LIST_RESPONSE:
 			case TOTAL_LIST_OF_PLAYERS_DATA:
+			case WORLD_STATE_SYNC:
+			case CHAT_HISTORY_SYNC:
 			case zGAME_DATA_RESPONSE: //zmod
 			case zTIME_RESPONSE: //zmod
 				body_size = event_size - 1;
@@ -808,6 +815,11 @@ int connect_to_server(ServerFindChain* p)
 		GlobalStationID = events_in.get_byte();
 		for(int i = 0;i < 16;i++)
 			object_ID_offsets[i] = events_in.get_word();
+		if(events_in.current_body_size() > 39) {
+			reconnect_token = events_in.get_dword();
+		} else {
+			reconnect_token = 0;
+		}
 		events_in.ignore_event();
 
 		zGameBirthTime = 0;
@@ -849,11 +861,129 @@ int restore_connection()
 	events_in.reset();
 	events_out.begin_event(RESTORE_CONNECTION);
 	events_out < current_server_addr.game_ID < (unsigned char)GlobalStationID;
+	if(reconnect_token != 0) {
+		events_out < reconnect_token;
+	}
 	events_out.end_body();
 	events_out.send(1);
 	events_in.receive_waiting_for_event(RESTORE_CONNECTION_RESPONSE);
 	int resp = events_in.get_byte();
+	int new_generation = 0;
+	if(resp && events_in.current_body_size() > 1) {
+		reconnect_token = events_in.get_dword();
+		if(events_in.current_body_size() > 5) {
+			new_generation = events_in.get_int();
+		}
+	}
 	events_in.ignore_event();
+
+	if(resp) {
+		events_in.receive_waiting_for_event(TOTAL_LIST_OF_PLAYERS_DATA);
+		players_list.parsing_total_body_query();
+		events_in.ignore_event();
+
+		events_in.receive(main_socket, 1);
+		while(events_in.current_event()) {
+			int event = events_in.current_event();
+			switch(event) {
+				case PLAYERS_STATUS:
+				case PLAYERS_DATA:
+				case PLAYERS_POSITION:
+				case PLAYERS_WORLD:
+					players_list.single_parsing(event);
+					events_in.ignore_event();
+					break;
+				case SET_POSITION: {
+					short new_x = events_in.get_short();
+					short new_y = events_in.get_short();
+					short new_half = events_in.get_short();
+					PlayerData* my = players_list.find(GlobalStationID);
+					if(my) {
+						my->x = new_x;
+						my->y = new_y;
+					}
+					events_in.ignore_event();
+					break;
+				}
+				case WORLD_STATE_SYNC: {
+					unsigned char world_id = events_in.get_byte();
+					unsigned int num_objects = events_in.get_dword();
+					CurrentWorld = world_id;
+					DOUT1("World state sync objects:", num_objects);
+
+					for(unsigned int i = 0; i < num_objects; i++) {
+						int obj_id = events_in.get_int();
+						int obj_time = events_in.get_int();
+						short obj_x = events_in.get_short();
+						short obj_y = events_in.get_short();
+						short obj_radius = events_in.get_short();
+						short body_size = events_in.get_short();
+
+						if(GET_OBJECT_TYPE(obj_id) == NID_VANGER) {
+							int owner_id = CLIENT_ID(obj_id);
+							PlayerData* pd = players_list.find(owner_id);
+							if(pd) {
+								pd->x = obj_x;
+								pd->y = obj_y;
+							}
+						} else if(PLAYERS_OBJECT(obj_id)) {
+							int owner_id = CLIENT_ID(obj_id);
+							if(owner_id == GlobalStationID && body_size > 0) {
+								zCreateObjectQueue* temp = new zCreateObjectQueue(GET_OBJECT_TYPE(obj_id), world_id);
+								temp->next = z_create_object_queue;
+								if(z_create_object_queue) {
+									z_create_object_queue->prev = temp;
+								}
+								z_create_object_queue = temp;
+							}
+						}
+
+						if(body_size > 0) {
+							events_in.set(body_size, XB_CUR);
+						}
+					}
+
+					events_in.ignore_event();
+					break;
+				}
+				case CHAT_HISTORY_SYNC: {
+					unsigned int num_msgs = events_in.get_dword();
+					DOUT1("Chat history sync messages:", num_msgs);
+					for(unsigned int i = 0; i < num_msgs; i++) {
+						unsigned char client_id = events_in.get_byte();
+						unsigned char mode = events_in.get_byte();
+						unsigned char param = events_in.get_byte();
+						unsigned int msg_time = events_in.get_dword();
+						char msg_text[512];
+						events_in > msg_text;
+
+						PlayerData* p = players_list.find(client_id);
+						MessageElement* pm = new MessageElement(
+							p ? p->name : (char*)"Unknown",
+							msg_text,
+							p ? p->body.color : 0
+						);
+						message_dispatcher.AddElement(pm);
+						if(message_dispatcher.ListSize > message_dispatcher.max_number_of_messages) {
+							MessageElement* old = message_dispatcher.first();
+							message_dispatcher.RemoveElement(old);
+							delete old;
+						}
+					}
+					message_dispatcher.new_messages = 1;
+					events_in.ignore_event();
+					break;
+				}
+				default:
+					events_in.ignore_event();
+					break;
+			}
+			events_in.next_event();
+		}
+
+		connection_generation = new_generation;
+	}
+
 	DOUT1("Connection restore",resp);
 	return resp;
 }
@@ -865,6 +995,9 @@ void disconnect_from_server()
 	delay(256);
 	events_out.clear();
 	events_in.reset();
+	reconnect_token = 0;
+	connection_generation = 0;
+	NetworkON = 0;
 }
 void set_time_by_server(int n_measures)
 {

@@ -73,6 +73,8 @@ const int  zTIME_RESPONSE				= 0xE3; // time(4)
 
 const int  zCREATE_OBJECT_BY_CLIENT		= 0xE4; // GLOBAL_CLOCK(4),Type(1),ID(1),BodySize(1),Body(array)
 const int  zCREATE_OBJECT_BY_SERVER		= 0xE5; // NOT KNOWN YET
+const int  WORLD_STATE_SYNC				= 0xE6; // Full world state sync on reconnect
+const int  CHAT_HISTORY_SYNC			= 0xE7; // Chat history sync on reconnect
 
 // кароче эти айди используются (или по крайней мере должны) только в трех... уже двух, вышеперечисленных евентах
 // а поэтому все на йух

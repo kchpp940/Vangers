@@ -304,6 +304,8 @@ extern NetRndType NetRnd;
 extern int zGameBirthTime;
 extern int CurrentWorld;
 extern const char* CurPlayerName;
+extern unsigned int reconnect_token;
+extern int connection_generation;
 
 extern PlayerBody my_player_body;
 extern PlayerData* my_player_data;

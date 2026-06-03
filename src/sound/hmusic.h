@@ -9,13 +9,10 @@ void xsStopMusic(void);
 void xsStopMusic(int &track);
 void xsPauseMusic(void);
 void xsResumeMusic(void);
-void xsPauseMusic(int source);
-void xsResumeMusic(int source);
 int xsGetStatusMusic(void);
 int xsGetCurTrackMusic(void);
 int xsGetNumTracksMusic(void);
 int xsGetTrackLenMusic(int track);
-int xsGetPauseSources(void);
 
 /* ------------------- Volume Management ------------------- */
 

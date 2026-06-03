@@ -148,6 +148,50 @@ void XSocket::close() {
 	}
 	addr.host = 0;
 	addr.port = 0;
+	ErrHUsed = 1;
+}
+
+int XSocket::receive(char *buffer, int size_of_buffer, int ms_time) {
+	if (!tcpSock)
+		return 0;
+
+	if (ms_time == 0) {
+		int n;
+
+		n = SDLNet_CheckSockets(socketSet, 0);
+		if (n == -1) {
+			printf("SDLNet_CheckSockets: %s\n", SDLNet_GetError());
+			perror("SDLNet_CheckSockets");
+			close();
+			return 0;
+		} else if (n == 0) {
+			return 0;
+		}
+
+		if (!SDLNet_SocketReady(tcpSock)) {
+			return 0;
+		}
+	}
+
+	int status = SDLNet_TCP_Recv(tcpSock, buffer, size_of_buffer);
+	if (status <= 0) {
+		close();
+		return 0;
+	}
+	return status;
+}
+
+int XSocket::send(const char *buffer, int size) {
+	if (!tcpSock)
+		return 0;
+
+	int status = SDLNet_TCP_Send(tcpSock, buffer, size);
+	if (status < size) {
+		XSOCKET_ERROR("TCP send failed", SDLNet_GetError());
+		close();
+		return 0;
+	}
+	return status;
 }
 
 int XSocket::listen(int port) {
@@ -180,43 +224,4 @@ XSocket XSocket::accept() {
 	return xsock;
 }
 
-int XSocket::send(const char *buffer, int size) {
-	if (!tcpSock)
-		return 0;
 
-	int status = SDLNet_TCP_Send(tcpSock, buffer, size);
-	if (status < size) {
-		XSOCKET_ERROR("TCP send failed", SDLNet_GetError()); // TODO: close socket?
-		return 0;
-	}
-	return status;
-}
-
-int XSocket::receive(char *buffer, int size_of_buffer, int ms_time) {
-	if (ms_time == 0) {
-		int n;
-
-		n = SDLNet_CheckSockets(socketSet, 0);
-		if (n == -1) {
-			printf("SDLNet_CheckSockets: %s\n", SDLNet_GetError());
-			// most of the time this is a system error, where perror might help you.
-			perror("SDLNet_CheckSockets");
-		} else if (n == 0) {
-			return 0;
-		}
-
-		if (!SDLNet_SocketReady(tcpSock)) {
-			return 0;
-		}
-	}
-
-	if (!tcpSock)
-		return 0;
-
-	int status = SDLNet_TCP_Recv(tcpSock, buffer, size_of_buffer);
-	if (status <= 0) {
-		close();
-		return 0;
-	}
-	return status;
-}

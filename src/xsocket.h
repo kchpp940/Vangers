@@ -39,6 +39,8 @@ class XSocket
 		int operator! (){ return tcpSock == NULL; }
 		int operator() (){ return tcpSock != NULL; }
 
+		int get_socket_id() { return (int)(intptr_t)tcpSock; }
+
 	private:
 		int tcp_open();
 };

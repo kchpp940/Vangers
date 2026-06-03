@@ -4,6 +4,10 @@
 
 #define DIRECT_SENDING_OBJECT 1
 
+#define MESSAGE_FOR_ALL 0
+#define MESSAGE_FOR_TEAM 1
+#define MESSAGE_FOR_PLAYER 2
+
 #define IN_BUFFER_SIZE 128000
 #define OUT_BUFFER_SIZE 128000
 #define OUT_QUEUE_SIZE (1 << 10)
@@ -24,24 +28,60 @@ struct World;
 struct Event {
 	int code;
 	Player *pointer;
+	int generation;
 
 	Event() {
 		code = 0;
 		pointer = 0;
+		generation = 0;
 	}
 	Event(int cd) {
 		code = cd;
 		pointer = 0;
+		generation = 0;
 	}
 	Event(int cd, Player *ptr) {
 		code = cd;
 		pointer = ptr;
+		generation = 0;
+	}
+	Event(int cd, Player *ptr, int gen) {
+		code = cd;
+		pointer = ptr;
+		generation = gen;
 	}
 	int operator==(Event &ev) {
 		return code == ev.code && pointer == ev.pointer;
 	}
 	int operator!=(Event &ev) {
 		return code != ev.code || pointer != ev.pointer;
+	}
+};
+
+struct ChatMessage {
+	int client_ID;
+	int mode;
+	int parameter;
+	char *text;
+	unsigned int time;
+
+	ChatMessage *next;
+	ChatMessage *prev;
+	XTList<ChatMessage> *list;
+
+	ChatMessage(int cid, int m, int p, const char *t, unsigned int tm) {
+		client_ID = cid;
+		mode = m;
+		parameter = p;
+		time = tm;
+		next = prev = 0;
+		list = 0;
+		text = new char[strlen(t) + 1];
+		strcpy(text, t);
+	}
+	~ChatMessage() {
+		if (text)
+			delete[] text;
 	}
 };
 
@@ -182,6 +222,11 @@ struct Player {
 	char *name;
 	char *password;
 
+	unsigned int reconnect_token;
+	int connection_generation;
+	int socket_closed;
+	int socket_fd;
+
 	Server *server;
 	Game *game;
 	World *world;
@@ -225,6 +270,8 @@ struct Player {
 	int send();
 	void put_object(Object *object);
 	void clear_object_queue(int keep_globals);
+	void clear_all_buffers();
+	void send_full_state();
 };
 
 struct Game {
@@ -235,6 +282,7 @@ struct Game {
 	XTList<Player> removed_players;
 	XTList<World> worlds;
 	XTList<Object> global_objects;
+	XTList<ChatMessage> chat_history;
 
 	unsigned int birth_time;
 	char name[128];

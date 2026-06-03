@@ -13,9 +13,6 @@ extern clunk::Context context;
 
 static int curTrack = 2;
 static int volume = 128;
-static int pauseSources = 0;
-static int savedGameTrack = -1;
-static int gameTrackStopped = 0;
 
 const char* getTrackPathName(int track) {
 	switch (track) {
@@ -94,9 +91,6 @@ void xsPlayOneTrackMusic(int track,int min = 0,int sec = 0) {
 void xsStopMusic(void) {
 	//music->Stop();
 	//Mix_HaltMusic();
-	pauseSources = 0;
-	savedGameTrack = -1;
-	gameTrackStopped = 0;
 	if (context.playing(-1))
 		context.stop(-1);
 
@@ -108,58 +102,15 @@ void xsStopMusic(int &track) {
 }
 
 void xsPauseMusic(void) {
-	xsPauseMusic(PAUSE_FOCUS);
-}
-
-void xsPauseMusic(int source) {
 	//music->Pause();
 	//Mix_PausedMusic();
-	if (pauseSources & source) {
-		return;
-	}
-	int status = xsGetStatusMusic();
-	if (status == XCD_STOPPED) {
-		return;
-	}
-	if (pauseSources == 0) {
-		savedGameTrack = curTrack;
-	}
-	if (source == PAUSE_FOCUS) {
-		if (pauseSources == 0 && context.playing(-1)) {
-			context.pause(-1);
-		}
-	} else {
-		context.stop(-1);
-		gameTrackStopped = 1;
-	}
-	pauseSources |= source;
+	context.pause(-1);
 }
 
 void xsResumeMusic(void) {
-	xsResumeMusic(PAUSE_FOCUS);
-}
-
-void xsResumeMusic(int source) {
 	//music->Resume();
 	//Mix_ResumeMusic();
-	if (!(pauseSources & source)) {
-		return;
-	}
-	pauseSources &= ~source;
-	if (pauseSources != 0) {
-		return;
-	}
-	if (gameTrackStopped && savedGameTrack != -1) {
-		if (context.playing(-1))
-			context.stop(-1);
-		context.play(-1, new OggStream(getTrackPathName(savedGameTrack)), true);
-		context.set_volume(-1, volume/256.0);
-		curTrack = savedGameTrack;
-		gameTrackStopped = 0;
-	} else if (context.playing(-1)) {
-		context.resume(-1);
-	}
-	savedGameTrack = -1;
+	context.pause(-1);
 }
 
 int xsGetStatusMusic(void) {
@@ -175,15 +126,10 @@ int xsGetStatusMusic(void) {
 	}*/
 	if (context.playing(-1)) {
 		return XCD_PLAYING;
-	} else if (pauseSources != 0) {
-		return XCD_PAUSED;
 	} else {
 		return XCD_STOPPED;
 	}
-}
-
-int xsGetPauseSources(void) {
-	return pauseSources;
+	return XCD_OTHER;
 }
 
 int xsGetCurTrackMusic(void) {
