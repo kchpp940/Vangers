@@ -79,6 +79,7 @@ int XAppMode = 0;
 
 void (*press_handler)(SDL_Event* m);
 void (*unpress_handler)(SDL_Event* m);
+void (*focus_change_handler)(void);
 
 XList XSysQuantLst;
 XList XSysFinitLst;
@@ -569,6 +570,20 @@ int xtDispatchMessage(SDL_Event* msg)
 					SDL_PauseAudioDevice(1, 1);
 					SDL_UnlockAudioDevice(1);
 					std::cout<<"window focus lost"<<std::endl;
+					SDL_FlushEvent(SDL_KEYDOWN);
+					SDL_FlushEvent(SDL_KEYUP);
+					SDL_FlushEvent(SDL_MOUSEBUTTONDOWN);
+					SDL_FlushEvent(SDL_MOUSEBUTTONUP);
+					SDL_FlushEvent(SDL_MOUSEMOTION);
+					SDL_FlushEvent(SDL_MOUSEWHEEL);
+					SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+					SDL_FlushEvent(SDL_JOYBUTTONUP);
+					SDL_FlushEvent(SDL_JOYAXISMOTION);
+					SDL_FlushEvent(SDL_JOYHATMOTION);
+					SDL_FlushEvent(SDL_CONTROLLERBUTTONDOWN);
+					SDL_FlushEvent(SDL_CONTROLLERBUTTONUP);
+					SDL_FlushEvent(SDL_CONTROLLERAXISMOTION);
+					if(focus_change_handler) focus_change_handler();
 					break;
 				case SDL_WINDOWEVENT_FOCUS_GAINED:
 					//Pause = 0;
@@ -576,6 +591,20 @@ int xtDispatchMessage(SDL_Event* msg)
 					SDL_PauseAudioDevice(1, 0);
 					SDL_UnlockAudioDevice(1);
 					std::cout<<"window focus gained"<<std::endl;
+					SDL_FlushEvent(SDL_KEYDOWN);
+					SDL_FlushEvent(SDL_KEYUP);
+					SDL_FlushEvent(SDL_MOUSEBUTTONDOWN);
+					SDL_FlushEvent(SDL_MOUSEBUTTONUP);
+					SDL_FlushEvent(SDL_MOUSEMOTION);
+					SDL_FlushEvent(SDL_MOUSEWHEEL);
+					SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+					SDL_FlushEvent(SDL_JOYBUTTONUP);
+					SDL_FlushEvent(SDL_JOYAXISMOTION);
+					SDL_FlushEvent(SDL_JOYHATMOTION);
+					SDL_FlushEvent(SDL_CONTROLLERBUTTONDOWN);
+					SDL_FlushEvent(SDL_CONTROLLERBUTTONUP);
+					SDL_FlushEvent(SDL_CONTROLLERAXISMOTION);
+					if(focus_change_handler) focus_change_handler();
 					break;
 			}
 			break;
@@ -663,4 +692,8 @@ void xtSysQuantDisable(int v)
 void set_key_handlers(void (*pH)(SDL_Event*),void (*upH)(SDL_Event*)) {
 	press_handler = pH;
 	unpress_handler = upH;
+}
+
+void set_focus_change_handler(void (*handler)(void)) {
+	focus_change_handler = handler;
 }

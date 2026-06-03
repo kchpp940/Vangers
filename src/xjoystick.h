@@ -92,6 +92,7 @@ enum {
 extern int JoystickAvailable;
 extern int JoystickMode;
 extern int JoystickStickSwitchButton;
+extern int CurrentStickSwitchCode;
 
 int JoystickWhatsPressedNow();
 int isJoystickButtonPressed(int vk_code);

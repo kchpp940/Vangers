@@ -1137,6 +1137,7 @@ int GameQuantRTO::Quant(void)
 	else {
 		if(GameQuantReturnValue || acsQuant()){
 			Pause = 0;
+			iClearInputState();
 		}
 	}
 
@@ -1278,6 +1279,7 @@ void LoadingRTO3::Finit(void)
 
 void xtDoneApplication(void)
 {
+	iKeyFinit();
 	restore();
 }
 
@@ -1592,6 +1594,7 @@ void KeyCenter(SDL_Event *key)
 			std::cout<<"road.KeyCenter:"<<key<<std::endl;
 			if(!Pause) {
 				Pause = 1;
+				iClearInputState();
 			}
 				
 //				  GameQuantReturnValue = RTO_LOADING3_ID;

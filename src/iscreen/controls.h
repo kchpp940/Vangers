@@ -63,3 +63,4 @@ int iGetControlCode(int id,int num = 0);
 
 char* iGetJoystickButtonName(int vkey);
 char* iGetMouseButtonName(int vkey);
+void iResetControlStates(void);
